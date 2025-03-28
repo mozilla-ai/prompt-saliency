@@ -59,10 +59,10 @@ class PromptPerturbationSaliency:
         def model_inference(prompt):
             logger.info(f"Prompt: {prompt}")
             response = litellm.completion(
-                # model="ollama/gemma3:latest",
+                model="ollama/gemma3:latest",
                 # model="ollama/phi4:latest",
-                # api_base="http://localhost:11434",
-                model='openai/gpt-4o',
+                api_base="http://localhost:11434",
+                # model='openai/gpt-4o',
                 messages=[{ "role": "user", "content": prompt }])
             logger.info(f"Response: {response.choices[0].message.content}")
             return response.choices[0].message.content
@@ -123,8 +123,12 @@ def visualize_saliency(prompt: str, saliency_scores: List[float], normalize: boo
     
     # Combine and print the colored tokens
     colored_prompt = " ".join(colored_tokens)
-    print(colored_prompt)
+    print(colored_prompt, "\n")
 
+def show_saliency_scale():
+    scores = np.array(range(10))/10
+    prompt = " ".join([str(i) for i in scores])
+    visualize_saliency(prompt, scores)
 
 # Example usage
 def main():
@@ -143,14 +147,18 @@ def main():
 
     # Print results
     for token, score in zip(prompt.split(), saliency_scores):
-        print(f"Token: {token} => Score: {score:.4f}\n")
+        logger.info(f"Token: {token} => Score: {score:.4f}")
+
+    ### ADD A GRADIENT OF COLORS
+    print("\n-= Color scale for saliency scores =-")
+    show_saliency_scale()
 
     # visualize plain saliency scores
-    print("Saliency visualization:")
+    print("-= Saliency visualization =-")
     visualize_saliency(prompt, saliency_scores)
 
     # visualize normalized saliency scores
-    print("Saliency visualization (normalized):")
+    print("-= Saliency visualization (normalized) =-")
     visualize_saliency(prompt, saliency_scores, normalize=True)
 
 if __name__ == "__main__":
