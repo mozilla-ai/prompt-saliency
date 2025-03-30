@@ -4,15 +4,25 @@ import numpy as np
 import litellm
 import colorama
 from loguru import logger
+import argparse
+import sys
 
 class PromptPerturbationSaliency:
-    def __init__(self, model_name: str = 'all-MiniLM-L6-v2'):
+    def __init__(self,
+                 embedding_model: str = 'all-MiniLM-L6-v2',
+                 inference_model: str = 'openai/gpt-4o',
+                 api_base: str = None
+                 ):
         """
         Initialize the saliency calculator with a SentenceBERT model.
         
-        :param model_name: Name of the SentenceBERT model to use
+        :param embedding_model: Name of the SentenceBERT model to use
+        :param inference_model: Name of the inference model to use
+        :param api_base: API base URL
         """
-        self.model = SentenceTransformer(model_name)
+        self._embedding_model = SentenceTransformer(embedding_model, trust_remote_code=True)
+        self._inference_model = inference_model
+        self._api_base = api_base
     
     def calculate_token_saliency(self, 
                                   prompt: str, 
@@ -47,7 +57,20 @@ class PromptPerturbationSaliency:
             saliency_scores.append(saliency_score)
         
         return saliency_scores
-    
+
+    def model_inference(self, prompt):
+        """
+        Submit the prompt to a model for inference and return the response.
+        """
+        logger.debug(f"Prompt: {prompt}")
+        response = litellm.completion(
+            model=self._inference_model,
+            api_base=self._api_base,
+            messages=[{ "role": "user", "content": prompt }])
+        logger.debug(f"Response: {response.choices[0].message.content}")
+        return response.choices[0].message.content
+
+
     def _get_output_embedding(self, prompt: str) -> np.ndarray:
         """
         Get the embedding for the output.
@@ -55,23 +78,12 @@ class PromptPerturbationSaliency:
         :param prompt: Input prompt
         :return: Embedding of the output
         """
-        # Mock function to simulate model output generation
-        def model_inference(prompt):
-            logger.info(f"Prompt: {prompt}")
-            response = litellm.completion(
-                model="ollama/gemma3:latest",
-                # model="ollama/phi4:latest",
-                api_base="http://localhost:11434",
-                # model='openai/gpt-4o',
-                messages=[{ "role": "user", "content": prompt }])
-            logger.info(f"Response: {response.choices[0].message.content}")
-            return response.choices[0].message.content
         
         # Generate output
-        output = model_inference(prompt)
+        output = self.model_inference(prompt)
         
         # Embed the output
-        return self.model.encode(output, convert_to_tensor=True)
+        return self._embedding_model.encode(output, convert_to_tensor=True)
 
 def visualize_saliency(prompt: str, saliency_scores: List[float], normalize: bool = False):
     """
@@ -130,17 +142,72 @@ def show_saliency_scale():
     prompt = " ".join([str(i) for i in scores])
     visualize_saliency(prompt, scores)
 
+
+
 # Example usage
 def main():
+    # Create the argument parser
+    parser = argparse.ArgumentParser(description='Perturbation-based black-box prompt saliency visualization')
+
+    # Add positional arguments (required)
+    parser.add_argument('prompt', help='Prompt you want to analyze')
+
+    # Add optional arguments
+    parser.add_argument('-l', '--log',
+                        help='Log level (e.g. DEBUG, INFO, WARNING, ERROR)',
+                        default='INFO')
+
+    parser.add_argument('-m', '--model',
+                        help='Model to send the prompt to',
+                        default='openai/gpt-4o')
+
+    parser.add_argument('-e', '--embedding-model',
+                        help='Model to send the prompt to',
+                        default='all-MiniLM-L6-v2')
+
+    parser.add_argument('-a', '--api-base',
+                        help='API base URL for locally hosted models')
+
+    # Parse the arguments
+    args = parser.parse_args()
+
     # Initialize the saliency calculator
-    saliency_calculator = PromptPerturbationSaliency()
+    saliency_calculator = PromptPerturbationSaliency(
+        embedding_model=args.embedding_model,
+        inference_model=args.model,
+        api_base=args.api_base
+    )
     
-    # Example prompt
+    # Example prompts
     # prompt = "Tell me about the history of artificial intelligence"
-    # prompt = "Who was Pythagoras? Please answer in at most two sentences."
     # prompt = "Who was Pythagoras?"
-    # prompt = "The opposite of 'small' is: (answer with one word)"
-    prompt = "List the capital city and its location of the following countries : China , USA , Canada and Japan ."
+    # prompt = "Who was Pythagoras? Please answer in at most two sentences."
+    # prompt = "The opposite of ' small ' is : ( answer with one word )"
+    # prompt = "List the capital city and its location of the following countries : China , USA , Canada and Japan ."
+
+    # Example models
+    # openai/gpt-4o (default)
+    # mistral/open-mistral-nemo (API)
+    # ollama/gemma3:latest (local)
+    # ollama/phi4:latest
+    # ollama/gemma3:27b
+
+    prompt = args.prompt
+
+
+    logger.remove()
+    logger.add(sys.stderr, level=args.log)
+
+    print("\n-= Input prompt =-")
+    print(f"{colorama.Fore.WHITE}{colorama.Style.BRIGHT}{prompt}{colorama.Style.RESET_ALL}\n")
+
+    print("-= Inference model =-")
+    print("You are testing the prompt against: "
+        f"{colorama.Fore.WHITE}{colorama.Style.BRIGHT}{args.model}{colorama.Style.RESET_ALL}\n")
+
+    print("-= Embedding model =-")
+    print("You are embedding model responses with: "
+        f"{colorama.Fore.WHITE}{colorama.Style.BRIGHT}{args.embedding_model}{colorama.Style.RESET_ALL}\n")
 
     # Calculate token-wise saliency
     saliency_scores = saliency_calculator.calculate_token_saliency(prompt)
